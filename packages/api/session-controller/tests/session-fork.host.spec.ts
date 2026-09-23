@@ -178,6 +178,53 @@ describe('sessions.fork', () => {
     },
   )
 
+  it('excludes pending input admitted before the chosen cut', async () => {
+    const ctx = new Context()
+    try {
+      await mountAgentLoopTestDependencies(ctx)
+      const harness = await mountAgentLoopTestHarness(ctx)
+      const adapter = new MockAdapter(['hang', textResponse('reply')])
+      ctx.llm.registerAdapter(['mock'], adapter)
+      ctx.provide('workspaceRegistry', { list: () => [], archivedSessionIds: [] } as never)
+      const source = await harness.create(sid('source'), { provider: 'mock', model: 'mock' })
+      // A runs; B enters the durable inbox while that turn hangs; stopping the
+      // turn keeps B pending, so B's insertion lands INSIDE the copied prefix.
+      source.followup(message('A'))
+      await expect.poll(() => adapter.requests.length).toBe(1)
+      source.followup(message('B'))
+      source.cancel({ kind: 'user' }, { keepInbox: true })
+      await source.whenIdle()
+      expect(source.inbox.nextTurn.map(pending => pending.content)).toEqual([
+        [{ type: 'text', text: 'B' }],
+      ])
+      const boundary = source.session.snapshotEvents().findLast(event => event.type === 'turn/end')!.seq
+      const pendingInsertion = source.session.snapshotEvents()
+        .findLast(event => event.type === 'agent/inbox/spliced')!.seq
+      expect(pendingInsertion).toBeLessThan(boundary)
+
+      const response = await createSessionTestRemote(ctx, {
+        defaultModelSelection: () => ({ provider: 'mock', model: 'mock' }), cwd: '/tmp',
+      }).fork({ sessionId: source.id, atSeq: boundary })
+      if (!response.ok) throw response.error
+      const child = ctx.agents.get(response.value.sessionId)!
+      // The copied prefix keeps the insertion; the child's fold starts after it.
+      expect(child.session.inheritedEventCount).toBe(boundary + 1)
+      expect(child.inbox.nextTurn).toEqual([])
+
+      const requestCount = adapter.requests.length
+      child.followup(message('C'))
+      await child.whenIdle()
+      const userTexts = child.session.deriveMessages().flatMap(item => item.role === 'user'
+        ? item.content.flatMap(part => part.type === 'text' ? [part.text] : []) : [])
+      expect(userTexts).toEqual(['A', 'C'])
+      expect(adapter.requests.slice(requestCount)).toHaveLength(1)
+      // The parent keeps the work it admitted.
+      expect(source.inbox.nextTurn).toHaveLength(1)
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  })
+
   it('cuts exactly at a completed turn and records lineage and cwd', async () => {
     const ctx = await composed()
     const source = await liveAgent(ctx, 'session-source', 2)

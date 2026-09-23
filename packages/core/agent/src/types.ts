@@ -7,7 +7,7 @@
 import type { UserMessage } from '@deepseek-ai/dsh-llm/types'
 // Type-only: the Workspace registry's archive-admission family map this registry merges `turn` into.
 import type {} from '@deepseek-ai/dsh-workspace/types'
-import type { OptionalSessionSeq, SessionId, SessionSeq } from '@deepseek-ai/dsh-session/types'
+import type { OptionalSessionSeq, SessionId, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session/types'
 import type { TypertContext, TypertLookup } from '@deepseek-ai/dsh-typert-protocol'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 
@@ -45,6 +45,21 @@ export interface InboxState {
 }
 
 /**
+ * Host fold state of the durable Inbox projection: the pending value plus the
+ * Session's fork-inherited cut.
+ *
+ * Pending input is work a live driver admitted and has not claimed, so it
+ * belongs to the lifecycle that admitted it. A session created from another
+ * session's prefix — a user fork, a delegated fork seed, or a resume of either
+ * — folds only its own `agent/inbox/spliced` events; the parent keeps
+ * delivering the input it accepted.
+ */
+export interface InboxProjectionState extends InboxState {
+  /** Exact fork-inherited prefix length whose inbox splices this session does not fold. */
+  readonly inheritedEventCount: SessionLogOffset
+}
+
+/**
  * Wire-JSON pending Inbox value. Each message round-trips the session log
  * losslessly, but the fold state's full `UserMessage` type cannot cross a
  * typert Remote boundary (its source union carries an `unknown` replay
@@ -57,8 +72,8 @@ export interface InboxWireState {
 
 declare module '@deepseek-ai/dsh-session-projection/types' {
   interface SessionProjectionStateMap {
-    /** Pending agent input reconstructed from durable inbox splices. */
-    inbox: InboxState
+    /** Pending agent input reconstructed from this session's own durable inbox splices. */
+    inbox: InboxProjectionState
   }
   interface SessionProjectionMap {
     /** Pending agent input reconstructed from durable inbox splices. */

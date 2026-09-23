@@ -90,6 +90,8 @@ The package is built on one separation: the public `Agent` surface and registry 
 
 `Inbox` exposes pending `nextTurn` and `nextStep` messages and mutates them through `append`, `prepend`, `replace`, `remove`, `clear`, and `splice`. Ordinary removals and `clear()` are durable cancellations. At a step boundary, the loop's internal implementation claims pending input through pure deletion splices. Live notifications are deliberately per-message and minimal: `agent/inbox/inserted { message }`, `agent/inbox/claimed { message, turn }`, and `agent/inbox/discarded { message }`.
 
+The fold state also carries the Session's fork-inherited cut, and only `agent/inbox/spliced` events at or after it are admitted. Pending input is work a driver admitted and has not claimed, so a Session built from another Session's prefix — a user fork, a delegated fork seed, or the resume of either — starts with an empty inbox and folds its own splices at their own coordinates, while the parent keeps delivering what it accepted. The [fork-inherited cut decision](../../../.agents/notes/implemented/bug-fix/2026-09-22-fork-inherits-no-pending-input.md) owns the rationale.
+
 ### Source map
 
 | File | Role |

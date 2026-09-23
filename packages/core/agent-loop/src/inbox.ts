@@ -7,11 +7,12 @@
 import type { MessageId } from '@deepseek-ai/dsh-llm'
 import type { ProjectionDefinition } from '@deepseek-ai/dsh-session-projection'
 import type SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
-import type { Session, SessionEventMap, UserMessage } from '@deepseek-ai/dsh-session'
+import type { Session, SessionEventMap, SessionHeader, UserMessage } from '@deepseek-ai/dsh-session'
+import { SessionLogOffset } from '@deepseek-ai/dsh-session'
 import type {
   AgentEventDispatch,
   Inbox as InboxContract,
-  InboxState,
+  InboxProjectionState,
   InboxTarget,
   InboxWireState,
 } from '@deepseek-ai/dsh-agent'
@@ -23,13 +24,29 @@ export const inboxProjectionSchema = z.object({
   'next-step': z.array(z.custom<UserMessage>()).readonly(),
 }).readonly()
 
-/** Standard fold that reconstructs pending input and rejects invalid durable splice history. */
+/** Host state validation: the pending value plus the fork-inherited cut it started from. */
+const inboxStateSchema: z.ZodType<InboxProjectionState> = z.object({
+  inheritedEventCount: z.number().int().nonnegative().transform(SessionLogOffset),
+  'next-turn': z.array(z.custom<UserMessage>()).readonly(),
+  'next-step': z.array(z.custom<UserMessage>()).readonly(),
+}).readonly()
+
+/**
+ * Standard fold that reconstructs pending input and rejects invalid durable
+ * splice history. Events before the fork-inherited cut were admitted by the
+ * parent's driver, which still owns their delivery, so this session folds its
+ * own suffix only.
+ */
 export const inboxProjectionDefinition = {
   key: 'inbox',
-  stateSchema: inboxProjectionSchema,
-  init: (): InboxState => ({ 'next-turn': [], 'next-step': [] }),
-  apply(state: InboxState, event) {
-    if (event.type !== 'agent/inbox/spliced') return state
+  stateSchema: inboxStateSchema,
+  init: (_header: SessionHeader, inheritedEventCount: SessionLogOffset): InboxProjectionState => ({
+    inheritedEventCount,
+    'next-turn': [],
+    'next-step': [],
+  }),
+  apply(state: InboxProjectionState, event) {
+    if (event.type !== 'agent/inbox/spliced' || event.seq < state.inheritedEventCount) return state
     const splice = event.data
     try {
       const inbox = state[splice.target]
@@ -48,21 +65,22 @@ export const inboxProjectionDefinition = {
         ids.add(message.id)
       }
       return splice.target === 'next-turn'
-        ? { 'next-turn': next, 'next-step': state['next-step'] }
-        : { 'next-turn': state['next-turn'], 'next-step': next }
+        ? { ...state, 'next-turn': next }
+        : { ...state, 'next-step': next }
     } catch (error: unknown) {
       throw new Error(`invalid persisted inbox splice at session seq ${event.seq}`, { cause: error })
     }
   },
+  stateVersion: 2,
   wire: {
-    // The wire value is the fold state itself: every pending message already
-    // round-trips the session log as lossless JSON. Only the static type
-    // narrows to the JSON-safe projection table entry.
+    // The wire value is the fold state itself, and `viewSchema` strips the
+    // host-only inherited cut: every pending message already round-trips the
+    // session log as lossless JSON, and only the static type narrows to the
+    // JSON-safe projection table entry.
     viewSchema: inboxProjectionSchema as unknown as z.ZodType<InboxWireState>,
-    view: (state: InboxState) => state as unknown as InboxWireState,
+    view: (state: InboxProjectionState) => state as unknown as InboxWireState,
   },
-  stateVersion: 1,
-} satisfies ProjectionDefinition<'inbox', InboxState>
+} satisfies ProjectionDefinition<'inbox', InboxProjectionState>
 
 /**
  * Driver-owned durable Inbox implementation used by ReactLoopAgent and focused
@@ -184,7 +202,7 @@ export class ReactLoopInbox implements InboxContract {
   }
 
   /** Read the current durable projection state. */
-  private current(): InboxState {
+  private current(): InboxProjectionState {
     const state = this.projections.stateOf(this.session, 'inbox')
     if (state === undefined) {
       throw new Error(

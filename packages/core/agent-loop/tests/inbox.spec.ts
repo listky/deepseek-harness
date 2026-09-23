@@ -136,7 +136,7 @@ describe('ReactLoopInbox', () => {
     expect((duplicate.cause as Error).message).toBe(`message "${pending.id}" is already pending`)
   })
 
-  it('projects inherited inbox events in a forked session', async () => {
+  it('starts a forked session with its own pending input only', async () => {
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
     await ctx.plugin(SessionStore)
@@ -155,15 +155,23 @@ describe('ReactLoopInbox', () => {
     const childInbox = new ReactLoopInbox(ctx.sessionProjections, child, agentEvents(ctx, childAgent))
 
     expect(child.inheritedEventCount).toBe(parent.snapshotEvents().length)
-    expect(childInbox.nextTurn).toEqual([inherited])
+    // The parent's driver still owns the input it admitted.
+    expect(parentInbox.nextTurn).toEqual([inherited])
+    expect(childInbox.nextTurn).toEqual([])
+    expect(ctx.sessionProjections.snapshot(child).values.inbox).toEqual({
+      'next-turn': [], 'next-step': [],
+    })
 
+    // The child's own splices address its own fold, not the inherited prefix.
     const own = createUserMessage({
       content: [{ type: 'text', text: 'child pending' }],
       source: { kind: 'user' },
     })
     childInbox.append('next-turn', own)
-    expect(childInbox.nextTurn).toEqual([inherited, own])
-
+    expect(childInbox.nextTurn).toEqual([own])
+    expect(childInbox.remove(own.id)).toBe(true)
+    expect(childInbox.nextTurn).toEqual([])
+    expect(parentInbox.nextTurn).toEqual([inherited])
   })
 
   it('updates the projection cell before session observers run', async () => {

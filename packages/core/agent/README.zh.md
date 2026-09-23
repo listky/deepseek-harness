@@ -90,6 +90,8 @@ await handle.agent.whenIdle()
 
 `Inbox` 暴露待处理的 `nextTurn` 与 `nextStep` 消息，并通过 `append`、`prepend`、`replace`、`remove`、`clear` 与 `splice` 变更它们。普通删除和 `clear()` 都是持久取消。在步骤边界，循环的内部实现会通过纯删除 splice 领取待处理输入。实时通知刻意采用逐消息的最小载荷：`agent/inbox/inserted { message }`、`agent/inbox/claimed { message, turn }` 与 `agent/inbox/discarded { message }`。
 
+fold 状态同时携带该 Session 的 fork 继承切点，只接纳位于切点及其后的 `agent/inbox/spliced` 事件。待处理输入是驱动器已接纳但尚未领取的工作，因此由另一个 Session 前缀构造出的 Session——用户 fork、委派的 fork 种子，以及二者的恢复——以空 inbox 开始，并按自身坐标 fold 自己的 splice，而父 Session 继续投递它已接纳的内容。[fork 继承切点决策](../../../.agents/notes/implemented/bug-fix/2026-09-22-fork-inherits-no-pending-input.zh.md) 拥有该理由。
+
 ### 源码地图
 
 | 文件 | 职责 |
