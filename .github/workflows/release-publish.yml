@@ -133,12 +133,12 @@ jobs:
           set -euo pipefail
           node scripts/rebrand-npm.mjs
           node scripts/rebrand-npm.mjs
-          python3 -m http.server 43871 --bind 127.0.0.1 --directory dist/npm-office &
+          node scripts/fork-release/office-server.mjs dist/npm-office 43871 &
           server=$!
           trap 'kill "$server"' EXIT
           curl --retry 5 --retry-connrefused --fail --silent http://127.0.0.1:43871/publish-order.txt
           node scripts/fork-release/office-lock.mjs dist/npm-office http://127.0.0.1:43871/
-          pnpm install --frozen-lockfile
+          pnpm install --frozen-lockfile --config."$REBRAND_NPM_SCOPE:registry=http://127.0.0.1:43871/"
       - name: Pack and verify native system packages
         working-directory: native/system
         env:

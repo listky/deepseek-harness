@@ -95,7 +95,13 @@ async function smokeWeb(bin: string, cwd: string, env: NodeJS.ProcessEnv): Promi
         if (match?.[1]) resolve(match[1])
       })
     })
-    const response = await fetch(server, { signal })
+    const login = await fetch(server, { redirect: 'manual', signal })
+    const location = login.headers.get('location')
+    const cookies = login.headers.getSetCookie().filter(value => !value.includes('Max-Age=0'))
+      .map(value => value.split(';', 1)[0]).join('; ')
+    await login.body?.cancel()
+    if (login.status !== 303 || location !== './' || !cookies) throw new Error('dsh web did not issue a browser session')
+    const response = await fetch(new URL(location, server), { signal, headers: { cookie: cookies } })
     if (!response.ok || !response.headers.get('content-type')?.includes('text/html')) {
       throw new Error('dsh web returned unexpected HTTP status or content type: ' + response.status)
     }
@@ -155,7 +161,8 @@ async function main(): Promise<void> {
     const npmCli = process.env.DSH_NPM_CLI
     const npm = npmCli === undefined ? 'npm' : process.execPath
     const npmArgs = npmCli === undefined ? [] : [npmCli]
-    capture(npm, [...npmArgs, 'install', '--cache', join(consumerRoot, '.npm-cache'), '--no-audit', '--no-fund', '--package-lock=false', '--omit=optional', '--loglevel=error'],
+    const optional = values.web ? ['--include=optional'] : ['--omit=optional']
+    capture(npm, [...npmArgs, 'install', '--cache', join(consumerRoot, '.npm-cache'), '--no-audit', '--no-fund', '--package-lock=false', ...optional, '--loglevel=error'],
       { cwd: consumerRoot, env: environment })
 
     const installedEntry = join(consumerRoot, 'node_modules', entry.packageName)
