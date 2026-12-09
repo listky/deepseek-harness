@@ -43,9 +43,13 @@ jobs:
           const version = JSON.parse(readFileSync('apps/cli/package.json')).version
           assert.equal(process.env.GITHUB_REPOSITORY, 'listky/deepseek-harness')
           assert.equal(process.env.REBRAND_NPM_SCOPE, '@listky')
-          if (process.env.PUBLISH === 'true') assert.equal(process.env.GITHUB_REF, 'refs/tags/rebrand-dsh-v' + version)
+          if (process.env.PUBLISH === 'true') {
+            const expected = 'refs/tags/rebrand-dsh-v' + version
+            const ref = process.env.GITHUB_REF
+            assert(ref === expected || (ref.startsWith(expected) && /^-r[1-9][0-9]*$/.test(ref.slice(expected.length))))
+          }
           JS
-          echo "native_matrix=$(node native/system/scripts/github-matrix.mjs release-prebuild | sed 's/macos-latest/macos-15/g')" >> "$GITHUB_OUTPUT"
+          echo "native_matrix=$(node native/system/scripts/github-matrix.mjs release-prebuild | jq -c '.include |= map(select(.package != "darwin-arm64"))')" >> "$GITHUB_OUTPUT"
 
   windows-helper:
     uses: ./.github/workflows/cua-helper-package-windows.yml
@@ -140,6 +144,8 @@ jobs:
           node scripts/fork-release/office-lock.mjs dist/npm-office http://127.0.0.1:43871/
           pnpm install --frozen-lockfile --config."$REBRAND_NPM_SCOPE:registry=http://127.0.0.1:43871/"
           echo 'PNPM_CONFIG_VERIFY_DEPS_BEFORE_RUN=false' >> "$GITHUB_ENV"
+      - name: Stage verified upstream macOS ARM prebuild
+        run: node scripts/fork-release/stage-native-arm64.mjs
       - name: Pack and verify native system packages
         working-directory: native/system
         env:
