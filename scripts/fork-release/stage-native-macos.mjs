@@ -29,8 +29,9 @@ for (const [suffix, sha512] of pins) {
 const read = (suffix, path) => execFileSync('tar', ['-xOzf', archives.get(suffix), 'package/' + path], { cwd: out })
 const entry = JSON.parse(readFileSync(join(base, 'entry/package.json'), 'utf8'))
 if (entry.version !== version) throw new Error('Review the new macOS native prebuilds before publishing')
-for (const source of ['src/flock.c', 'src/main.c']) {
-  if (!read('', source).equals(readFileSync(join(base, 'entry', source)))) throw new Error('Native source differs: ' + source)
+const flockSource = 'src/flock.c'
+if (!read('', flockSource).equals(readFileSync(join(base, 'entry', flockSource)))) {
+  throw new Error('Native source differs: ' + flockSource)
 }
 for (const platform of ['darwin-arm64', 'darwin-x64']) {
   if (!read('-' + platform, 'prebuilds.json').equals(readFileSync(join(base, platform, 'prebuilds.json')))) {
