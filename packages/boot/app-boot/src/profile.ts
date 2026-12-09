@@ -28,7 +28,7 @@ import type { EntryOptions } from '@deepseek-ai/cordis-plugin-loader'
 import { applyEntryPatches, type PatchOptions } from '@deepseek-ai/cordis-plugin-include'
 import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
 import type { DshBundleManifest, DshPackageManifest } from '@deepseek-ai/dsh-package-manifest'
-import { INSTALLATION_OWNED_PROFILE_TUPLES, PROFILE_TEMPLATES, RETIRED_BUNDLES } from '@deepseek-ai/dsh-official-bundles'
+import { INSTALLATION_OWNED_PROFILE_TUPLES, OPTIONAL_BUNDLES, PROFILE_TEMPLATES, RETIRED_BUNDLES } from '@deepseek-ai/dsh-official-bundles'
 import { assertBundlePlatform } from './bundle-platform.ts'
 import { evaluatePluginCompatibility, pluginCompatibilityWarning } from './plugin-compatibility.ts'
 import { readProfileVersionExemptions } from './profile-compatibility.ts'
@@ -691,6 +691,12 @@ function withBundles(manifest: ProfileManifest, bundles: readonly string[]): Pro
   }
 }
 
+const upstreamBundleScope = ['@deepseek', 'ai'].join('-') + '/'
+const storedBundleNames = new Map(
+  [...Object.values(PROFILE_TEMPLATES).flatMap(template => template.bundles), ...OPTIONAL_BUNDLES, ...RETIRED_BUNDLES]
+    .map(name => [upstreamBundleScope + name.slice(name.indexOf('/') + 1), name]),
+)
+
 /**
  * Normalize an exact installation-owned bundle tuple to its shipped template,
  * preserving all other manifest fields. Other bundle lists remain untouched.
@@ -700,7 +706,8 @@ function normalizeShippedProfile(name: string, dir: string, manifest: ProfileMan
   const template = PROFILE_TEMPLATES[name]
   const bundles = manifest.dsh?.profile?.bundles
   if (template === undefined || bundles === undefined) return manifest
-  const isRetiredTuple = installationOwned !== undefined && sameBundles(bundles, installationOwned)
+  const isRetiredTuple = installationOwned !== undefined
+    && sameBundles(bundles.map(bundle => storedBundleNames.get(bundle) ?? bundle), installationOwned)
   if (!isRetiredTuple) return manifest
   const normalized = withBundles(manifest, template.bundles)
   writeProfileManifest(dir, normalized)
@@ -713,7 +720,7 @@ function normalizeShippedProfile(name: string, dir: string, manifest: ProfileMan
  */
 function dropRetiredBundles(dir: string, manifest: ProfileManifest): ProfileManifest {
   const bundles = manifest.dsh?.profile?.bundles ?? []
-  const kept = bundles.filter(bundle => !RETIRED_BUNDLES.has(bundle))
+  const kept = bundles.filter(bundle => !RETIRED_BUNDLES.has(storedBundleNames.get(bundle) ?? bundle))
   if (kept.length === bundles.length) return manifest
   const normalized = withBundles(manifest, kept)
   writeProfileManifest(dir, normalized)
@@ -788,7 +795,8 @@ export function loadProfileDirectory(
   const layers: ProfileLayer[] = []
   const skippedBundles: SkippedBundle[] = []
   const exemptions = bundles.length === 0 ? {} : readProfileVersionExemptions(dir)
-  for (const packageName of bundles) {
+  for (const storedName of bundles) {
+    const packageName = storedBundleNames.get(storedName) ?? storedName
     try {
       const packageDir = resolveBundleDir(binName, packageName, installAnchor, dir)
       const bundleManifest = readProfileManifest(binName, packageDir)

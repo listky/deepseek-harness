@@ -17,7 +17,8 @@
  * checkout cannot stand in for a missing file here.
  */
 
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { spawn } from 'node:child_process'
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -72,10 +73,47 @@ function packedDependencies(directories: readonly string[]): Map<string, { url: 
   return dependencies
 }
 
-/** Install platform-compatible tarballs under `--from` and drive the `--family` entry. */
-function main(): void {
+/** Test the HTTP entry point and wait for the spawned server to exit. */
+async function smokeWeb(bin: string, cwd: string, env: NodeJS.ProcessEnv): Promise<void> {
+  const child = spawn(process.execPath, [bin, 'web', '--host', '127.0.0.1', '--port', '0', '--no-open'], {
+    cwd, env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
+  })
+  let output = ''
+  let stderr = ''
+  child.stdout.setEncoding('utf8')
+  child.stderr.setEncoding('utf8').on('data', (chunk) => { stderr += chunk })
+  const exited = new Promise<void>(resolve => child.once('close', () => resolve()))
+  const signal = AbortSignal.timeout(90_000)
+  try {
+    const server = await new Promise<string>((resolve, reject) => {
+      child.once('error', reject)
+      child.once('exit', code => reject(new Error('dsh web exited before readiness: ' + String(code))))
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+      child.stdout.on('data', (chunk) => {
+        output += chunk
+        const match = /dsh web: (http:\/\/127\.0\.0\.1:\d+\/[^\s]*)\r?\n/u.exec(output)
+        if (match?.[1]) resolve(match[1])
+      })
+    })
+    const response = await fetch(server, { signal })
+    if (!response.ok || !response.headers.get('content-type')?.includes('text/html')) {
+      throw new Error('dsh web returned unexpected HTTP status or content type: ' + response.status)
+    }
+    await response.body?.cancel()
+  } catch (error) {
+    throw new Error('Packed dsh web did not start. ' + stderr, { cause: error })
+  } finally {
+    const forceStop = setTimeout(() => child.kill('SIGKILL'), 5_000)
+    child.kill()
+    await exited
+    clearTimeout(forceStop)
+  }
+}
+
+/** Install platform-compatible tarballs under --from and drive the --family entry. */
+async function main(): Promise<void> {
   const { values } = parseArgs({
-    options: { family: { type: 'string' }, from: { type: 'string', multiple: true } },
+    options: { family: { type: 'string' }, from: { type: 'string', multiple: true }, web: { type: 'boolean' } },
     allowPositionals: false,
   })
   if (values.family === undefined || values.from === undefined || values.from.length === 0) {
@@ -114,7 +152,10 @@ function main(): void {
     // that cannot install them must still start — which is what optional means
     // here. Their entry package is a plain dependency of dsh-sandbox-local, so
     // its tarball is supplied through --from.
-    capture('npm', ['install', '--cache', join(consumerRoot, '.npm-cache'), '--no-audit', '--no-fund', '--package-lock=false', '--omit=optional', '--loglevel=http'],
+    const npmCli = process.env.DSH_NPM_CLI
+    const npm = npmCli === undefined ? 'npm' : process.execPath
+    const npmArgs = npmCli === undefined ? [] : [npmCli]
+    capture(npm, [...npmArgs, 'install', '--cache', join(consumerRoot, '.npm-cache'), '--no-audit', '--no-fund', '--package-lock=false', '--omit=optional', '--loglevel=error'],
       { cwd: consumerRoot, env: environment })
 
     const installedEntry = join(consumerRoot, 'node_modules', entry.packageName)
@@ -126,9 +167,24 @@ function main(): void {
       throw new Error(`installed ${entry.packageName} --version reported ${JSON.stringify(version)}, expected ${expected.version}`)
     }
     console.log(`release verify-packed-install: installed ${entry.packageName} reports ${version}`)
+    if (values.web) {
+      await smokeWeb(bin, consumerRoot, environment)
+      const legacyHome = join(consumerRoot, '.dsh-original')
+      const profileDirectory = join(legacyHome, 'profiles', 'web')
+      mkdirSync(profileDirectory, { recursive: true })
+      const legacyScope = ['@deepseek', 'ai'].join('-') + '/'
+      const manifest = JSON.stringify({ private: true, dsh: { profile: {
+        bundles: [legacyScope + 'dsh-base', legacyScope + 'dsh-web-app'],
+      } } })
+      const profileManifest = join(profileDirectory, 'package.json')
+      writeFileSync(profileManifest, manifest)
+      await smokeWeb(bin, consumerRoot, { ...environment, DSH_HOME: legacyHome })
+      if (readFileSync(profileManifest, 'utf8') !== manifest) throw new Error('Existing profile manifest was modified')
+      console.log('release verify-packed-install: Web returned HTML with a fresh and an existing profile')
+    }
   } finally {
     rmSync(consumerRoot, { recursive: true, force: true })
   }
 }
 
-if (isEntry(import.meta.url)) main()
+if (isEntry(import.meta.url)) await main()

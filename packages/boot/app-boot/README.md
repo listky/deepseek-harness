@@ -29,6 +29,8 @@ Starting an app with this package is a small, explicit entry point: you give it 
 
 Profile loading removes retired installation-bundle selections from `dsh.profile.bundles` and rewrites the manifest only when needed, preserving other fields. [Team migration](../../../docs/upgrade-guide/v0.2.1-rc.2/session-team-mode/guide.md) describes the default composition and retained row overrides.
 
+The npm fork resolves saved upstream names for built-in bundles from the current installation. Existing Web profiles keep their stored bundle selections and continue using the same Harness home.
+
 ### When to use it
 
 Use it when implementing the shared `dsh` launcher or embedding its lower-level boot helpers. Product features belong in profile bundles instead of new application bins; code that only adds plugins to an already-running app mounts those plugins directly.

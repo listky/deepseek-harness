@@ -187,8 +187,13 @@ export async function publishRelease(familyId: string, directory: string, distTa
     return { tarball, ...packedIdentity(tarball) }
   })
   for (const member of order) {
+    const forkScope = process.env.REBRAND_NPM_SCOPE
+    if (forkScope && !member.name.startsWith(forkScope + '/')) throw new Error('Unexpected publish scope: ' + member.name)
     if (member.name !== '@deepseek-ai/dsh-cua-macos') continue
-    await verifyCuaHelperTarball(member.tarball, { sourceDigest: cuaHelperSourceDigest(resolve(import.meta.dirname, '../..')) })
+    const sourceDigest = forkScope
+      ? JSON.parse(readFileSync(new URL('../fork-release/upstream-artifacts.json', import.meta.url), 'utf8'))['cua-macos'].sourceDigest
+      : cuaHelperSourceDigest(resolve(import.meta.dirname, '../..'))
+    await verifyCuaHelperTarball(member.tarball, { sourceDigest })
   }
   if (distTag !== undefined) {
     for (const member of order) verifyDistTag(member, distTag)

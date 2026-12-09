@@ -1,0 +1,22 @@
+{
+  "libreoffice-kit": {
+    "version": "0.2.4",
+    "source": "https://github.com/deepseek-ai/dsh-libreoffice-kit/tree/8ba60cef9c1e80daf8422ddc97cdd4245a10d62e",
+    "artifacts": {
+      "libreoffice-kit-darwin-arm64": "sha512-j7ubpGbUrLvQailTkV4c4mwuMweStBsqW//BkIfD65ytW2rLrfRGhzHIO2wcg9Vq4kB+xv2VgQATc+mOVO0DjQ==",
+      "libreoffice-kit-darwin-x64": "sha512-MR82Kj/1Pb8C98kDRM8CX+5aHvdo07ocupQV1rWlNA/b7UdO97nEy03wc267dCnLoH2G4lNmw5O6hRzphQ7kzw==",
+      "libreoffice-kit-linux-arm64-glibc": "sha512-EWZOhsJxuM9HP25VGQrdeXBhJqL0o9Bxgimc0dtMxtiE2FeZZmNB0hsN8KYj7XFb2lt37GZpRlxtHCkfnoLmuQ==",
+      "libreoffice-kit-linux-x64-glibc": "sha512-2OYMgjmWevHh1YcMVAVRkJ2wYfhI0w3raBuUUTWZvNzFcdfTOTVUwzhsaGeUfKh+VRKzvTrsDeBm1yuL0vQGBA==",
+      "libreoffice-kit-win32-arm64": "sha512-VfUkoflQSSHfEXPOYy1+6rYBITBoOXkR7E9wFvT7K1a0TknJhAaJfCmqRD+AeTN6Lz+AhzVZP2hfq7QCF9ZeCA==",
+      "libreoffice-kit-win32-x64": "sha512-EbiIjU6pJGO+q2AlVved985IenoPCkIzcM8850nmxarq3BuY8TBAIVUaHlP1cypaQd+mJ3H8gTvANF6Wdptwpg==",
+      "libreoffice-kit": "sha512-M2K0fTAKcyM8rGW9iMnZsbuQoHeVtAEwKhrDN1TppOlAufBO9BJte8egddEKHEir4CjwN7Cakpy8p7zSov3dlQ=="
+    }
+  },
+  "cua-macos": {
+    "version": "0.2.3-alpha.4",
+    "sourceDigest": "d0c3ec22c7ec3679001e8396f0f257d095a4e505cd55404924c1eff4df7e415c",
+    "artifacts": {
+      "dsh-cua-macos": "sha512-fH4Y2DM5M3XgWuUrLR6kBSrgzPqmgnoR8RPhhmkJ4U78NNTbj4adqtiKbr0lt+Ci5hd1xKsO6Z9kAbk6DIPUiw=="
+    }
+  }
+}
