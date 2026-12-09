@@ -45,7 +45,7 @@ jobs:
           assert.equal(process.env.REBRAND_NPM_SCOPE, '@listky')
           if (process.env.PUBLISH === 'true') assert.equal(process.env.GITHUB_REF, 'refs/tags/rebrand-dsh-v' + version)
           JS
-          echo "native_matrix=$(node native/system/scripts/github-matrix.mjs release-prebuild)" >> "$GITHUB_OUTPUT"
+          echo "native_matrix=$(node native/system/scripts/github-matrix.mjs release-prebuild | sed 's/macos-latest/macos-15/g')" >> "$GITHUB_OUTPUT"
 
   windows-helper:
     uses: ./.github/workflows/cua-helper-package-windows.yml
@@ -136,9 +136,10 @@ jobs:
           node scripts/fork-release/office-server.mjs dist/npm-office 43871 &
           server=$!
           trap 'kill "$server"' EXIT
-          curl --retry 5 --retry-connrefused --fail --silent http://127.0.0.1:43871/publish-order.txt
+          curl --retry 7 --retry-max-time 35 --retry-connrefused --fail --silent http://127.0.0.1:43871/publish-order.txt
           node scripts/fork-release/office-lock.mjs dist/npm-office http://127.0.0.1:43871/
           pnpm install --frozen-lockfile --config."$REBRAND_NPM_SCOPE:registry=http://127.0.0.1:43871/"
+          echo 'PNPM_CONFIG_VERIFY_DEPS_BEFORE_RUN=false' >> "$GITHUB_ENV"
       - name: Pack and verify native system packages
         working-directory: native/system
         env:
@@ -206,10 +207,10 @@ jobs:
         run: |
           test -n "$NODE_AUTH_TOKEN"
           node scripts/rebrand-npm.mjs
-          pnpm run release:publish --family vendor --from dist/npm-office
+          node --import tsx scripts/release/publish.ts --family vendor --from dist/npm-office
           node native/system/scripts/publish-release.mjs dist/npm-native
-          pnpm run release:publish --family vendor --from dist/npm-vendor
-          pnpm run release:publish --family dsh --from dist/npm-dsh
+          node --import tsx scripts/release/publish.ts --family vendor --from dist/npm-vendor
+          node --import tsx scripts/release/publish.ts --family dsh --from dist/npm-dsh
       - name: Verify registry install and make the CLI version the default
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
