@@ -1,0 +1,38 @@
+name: Sync npm fork with upstream
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 2 * * *'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-npm-fork
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: github.repository == 'listky/deepseek-harness'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: release/rebrand
+          fetch-depth: 0
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: '24.22.3'
+      - name: Merge upstream into the release branch
+        run: |
+          set -euo pipefail
+          old_head=$(git rev-parse HEAD)
+          git fetch --no-tags https://github.com/deepseek-ai/deepseek-harness.git refs/heads/master
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' merge --no-edit FETCH_HEAD
+          if [[ $(git rev-parse HEAD) == "$old_head" ]]; then
+            echo 'The release branch already includes upstream master.'
+            exit 0
+          fi
+          git push origin HEAD:refs/heads/release/rebrand
